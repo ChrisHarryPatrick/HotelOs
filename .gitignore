@@ -1,0 +1,17 @@
+node_modules/
+.next/
+.next-*/
+.turbo/
+dist/
+coverage/
+*.tsbuildinfo
+*.log
+.DS_Store
+
+.env
+.env.*
+!.env.example
+.backups/
+
+# Guest reports, and the hotel import script that holds real guest details
+*.pdf

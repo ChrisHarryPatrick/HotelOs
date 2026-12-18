@@ -1,0 +1,92 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Design tokens. Channels are "R G B" so Tailwind opacity (bg-brand-600/20) keeps working. */
+@layer base {
+  :root {
+    --canvas: 247 246 242;   /* alabaster page */
+    --line: 228 225 216;     /* 1px borders */
+
+    --ink-50: 248 247 244;  --ink-100: 240 238 232; --ink-200: 228 225 216; --ink-300: 205 201 189;
+    --ink-400: 122 118 106; --ink-500: 96 93 84;    --ink-600: 73 71 64;    --ink-700: 53 52 47;
+    --ink-800: 35 35 32;    --ink-900: 23 23 22;    --ink-950: 14 15 14;
+
+    --brand-50: 236 246 241;  --brand-100: 211 235 223; --brand-200: 169 215 194; --brand-300: 122 192 163;
+    --brand-400: 62 158 120;  --brand-500: 28 127 92;   --brand-600: 13 106 75;   --brand-700: 10 85 60;
+    --brand-800: 10 68 49;    --brand-900: 9 56 42;     --brand-950: 6 35 25;
+
+    --clay-50: 251 240 234;  --clay-100: 246 221 208; --clay-200: 237 187 162; --clay-300: 226 146 111;
+    --clay-400: 211 111 70;  --clay-500: 194 85 44;   --clay-600: 168 69 31;   --clay-700: 135 55 26;
+    --clay-800: 109 46 25;   --clay-900: 89 40 23;    --clay-950: 50 20 10;
+
+    --brick-50: 252 238 236;  --brick-100: 249 218 214; --brick-200: 241 181 174; --brick-300: 230 134 124;
+    --brick-400: 216 90 79;   --brick-500: 197 58 48;   --brick-600: 169 43 35;   --brick-700: 139 35 30;
+    --brick-800: 115 31 28;   --brick-900: 96 30 27;    --brick-950: 52 12 11;
+
+    --ochre-50: 252 245 227;  --ochre-100: 248 233 191; --ochre-200: 240 213 133; --ochre-300: 229 188 75;
+    --ochre-400: 214 161 38;  --ochre-500: 178 126 16;  --ochre-600: 143 100 12;  --ochre-700: 116 80 15;
+    --ochre-800: 94 65 19;    --ochre-900: 80 55 19;    --ochre-950: 45 30 8;
+
+    --steel-50: 237 244 247;  --steel-100: 216 232 238; --steel-200: 179 209 221; --steel-300: 130 177 196;
+    --steel-400: 79 141 166;  --steel-500: 50 113 139;  --steel-600: 39 91 114;   --steel-700: 34 73 92;
+    --steel-800: 31 61 76;    --steel-900: 28 52 65;    --steel-950: 17 33 43;
+
+    --plum-50: 246 240 244;  --plum-100: 237 224 233; --plum-200: 218 193 211; --plum-300: 191 152 181;
+    --plum-400: 160 110 148; --plum-500: 133 83 120;  --plum-600: 110 65 99;   --plum-700: 90 54 81;
+    --plum-800: 74 46 67;    --plum-900: 62 40 57;    --plum-950: 36 20 33;
+
+    /* spacing and sizing used by the shared pieces */
+    --control-h: 2.25rem;
+    --pad-card: 1.25rem;
+  }
+
+  body {
+    background-color: rgb(var(--canvas));
+    color: rgb(var(--ink-900));
+    font-variant-numeric: tabular-nums; /* columns of room numbers and minutes line up */
+    text-rendering: optimizeLegibility;
+  }
+  h1, h2 { font-family: var(--font-display), var(--font-sans), sans-serif; letter-spacing: -0.015em; }
+
+  /* One visible keyboard focus ring everywhere, including older controls that switched theirs off */
+  a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible,
+  [role='button']:focus-visible, [role='tab']:focus-visible, [tabindex]:focus-visible {
+    outline: 2px solid rgb(var(--brand-500)) !important;
+    outline-offset: 2px;
+  }
+  input[data-bare]:focus-visible { outline: none !important; } /* sits inside a box that already shows focus */
+  ::selection { background: rgb(var(--brand-200)); }
+}
+
+@layer components {
+  .num { font-family: var(--font-mono), ui-monospace, monospace; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; word-spacing: -0.2em; }
+  .eyebrow { @apply text-[11px] font-semibold uppercase tracking-[0.09em] text-slate-400; }
+  .card { @apply rounded-xl border bg-white; border-color: rgb(var(--line)); }
+  .btn { height: var(--control-h); @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-transparent px-3.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-primary { @apply bg-brand-600 text-white hover:bg-brand-700 active:bg-brand-800; }
+  .btn-secondary { border-color: rgb(var(--line)); @apply bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50; }
+  .btn-quiet { @apply text-slate-600 hover:bg-slate-100 hover:text-slate-900; }
+  .btn-danger { @apply text-red-600 hover:bg-red-50; }
+  .field { border-color: rgb(var(--line)); @apply w-full rounded-lg border bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 hover:border-slate-300; }
+  .kbd { border-color: rgb(var(--line)); @apply num rounded border bg-slate-50 px-1.5 py-px text-[10px] font-medium text-slate-500; }
+  .skeleton { @apply animate-pulse rounded-lg bg-slate-200/70; }
+}
+
+@layer utilities {
+  .scrollbar-hide::-webkit-scrollbar { display: none; }
+  .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+/* Phones zoom in on a text box whose text is under 16px, and then stay zoomed. Keep form text at 16px on touch screens. */
+@media (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}

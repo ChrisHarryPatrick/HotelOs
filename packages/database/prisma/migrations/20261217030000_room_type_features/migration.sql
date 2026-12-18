@@ -1,0 +1,1 @@
+ALTER TABLE "room_types" ADD COLUMN "features" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];

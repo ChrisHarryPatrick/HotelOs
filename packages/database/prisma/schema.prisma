@@ -1,0 +1,840 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  plan      Plan     @default(STARTER)
+  status    OrgStatus @default(ACTIVE)
+  logoUrl   String?
+  settings  Json     @default("{}")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  properties Property[]
+  users      User[]
+  employees  Employee[]
+
+  @@map("organizations")
+}
+
+enum Plan {
+  STARTER
+  PROFESSIONAL
+  ENTERPRISE
+}
+
+enum OrgStatus {
+  ACTIVE
+  SUSPENDED
+  CANCELLED
+}
+
+model Property {
+  id             String     @id @default(cuid())
+  organizationId String
+  name           String
+  code           String     // e.g. "NYC-GRAND"
+  address        Json?
+  phone          String?
+  email          String?
+  timezone       String     @default("UTC")
+  currency       String     @default("USD")
+  locale         String     @default("en")
+  status         PropStatus @default(ACTIVE)
+  settings       Json       @default("{}")
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  buildings    Building[]
+  floors       Floor[]
+  roomTypes    RoomType[]
+  rooms        Room[]
+  areas        Area[]
+  employees    Employee[]
+  schedules    Schedule[]
+  leaveRequests LeaveRequest[]
+  reservations Reservation[]
+  tasks        Task[]
+  maintenanceReports MaintenanceReport[]
+  inspections  Inspection[]
+  auditLogs    AuditLog[]
+  messages Message[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId])
+  @@map("properties")
+  guestStayHistory   GuestStayHistory[]
+  guestLinkDecisions GuestLinkDecision[]
+}
+
+enum PropStatus {
+  ACTIVE
+  INACTIVE
+  SETUP
+}
+
+model Building {
+  id          String   @id @default(cuid())
+  propertyId  String
+  name        String
+  code        String
+  description String?
+  floorCount  Int?
+  status      String   @default("active")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  floors   Floor[]
+  rooms    Room[]
+  areas    Area[]
+
+  @@unique([propertyId, code])
+  @@index([propertyId])
+  @@map("buildings")
+}
+
+model Floor {
+  id          String   @id @default(cuid())
+  propertyId  String
+  buildingId  String?
+  number      Int
+  name        String   // e.g. "Ground Floor", "Floor 1"
+  description String?
+  status      String   @default("active")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  property Property  @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  building Building? @relation(fields: [buildingId], references: [id])
+  rooms    Room[]
+  areas    Area[]
+
+  @@unique([propertyId, buildingId, number])
+  @@index([propertyId])
+  @@map("floors")
+}
+
+model RoomType {
+  id                 String   @id @default(cuid())
+  propertyId         String
+  name               String
+  code               String
+  description        String?
+  maxOccupancy       Int      @default(2)
+  bedConfiguration   String?
+  squareMeters       Float?
+  checkoutMinutes    Int      @default(30)
+  stayoverMinutes    Int      @default(20)
+  deepCleanMinutes   Int      @default(60)
+  hasKitchen         Boolean  @default(false)
+  bathroomCount      Int      @default(1)
+  /// JACUZZI, KITCHENETTE, PET_FRIENDLY, ACCESSIBLE, DELUXE
+  features           String[] @default([])
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  rooms    Room[]
+
+  @@unique([propertyId, code])
+  @@map("room_types")
+}
+
+model Room {
+  id                 String            @id @default(cuid())
+  propertyId         String
+  buildingId         String?
+  floorId            String?
+  roomTypeId         String?
+  number             String
+  name               String?
+  status             RoomStatus        @default(CLEAN_VACANT)
+  housekeepingStatus HousekeepingStatus @default(CLEAN)
+  priority           Int               @default(0)
+  notes              String?
+  isVip              Boolean           @default(false)
+  isOutOfOrder       Boolean           @default(false)
+  isOutOfService     Boolean           @default(false)
+  doNotDisturb       Boolean           @default(false)
+  /// Jacuzzi, whirlpool or hot tub room: extra cleaning time
+  hasJacuzzi         Boolean           @default(false)
+  lastCleanedAt      DateTime?
+  lastInspectedAt    DateTime?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  property     Property  @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  building     Building? @relation(fields: [buildingId], references: [id])
+  floor        Floor?    @relation(fields: [floorId], references: [id])
+  roomType     RoomType? @relation(fields: [roomTypeId], references: [id])
+  reservations Reservation[]
+  tasks        Task[]
+  maintenanceReports MaintenanceReport[]
+  inspections  Inspection[]
+  outOfOrderPeriods RoomOutOfOrder[]
+
+  @@unique([propertyId, number])
+  @@index([propertyId, status])
+  @@map("rooms")
+}
+
+/// A room taken out of order for a number of days: why, from when, and the day it goes back in service.
+/// The room's own isOutOfOrder flag and OUT_OF_ORDER status mirror the one period that has not ended (returnedAt is null).
+model RoomOutOfOrder {
+  id           String    @id @default(cuid())
+  propertyId   String
+  roomId       String
+  startDate    DateTime  @db.Date
+  /// The first day the room is back in service (it is out of order on every day before this one)
+  endDate      DateTime  @db.Date
+  reason       String
+  createdById  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  /// Set when the room actually went back: by a manager (MANUAL) or because endDate arrived (EXPIRED)
+  returnedAt   DateTime?
+  returnedById String?
+  endedBy      String?
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([roomId, returnedAt])
+  @@index([propertyId, returnedAt])
+  @@map("room_out_of_order")
+}
+
+enum RoomStatus {
+  OCCUPIED_CLEAN
+  OCCUPIED_SERVICE_REQUIRED
+  OCCUPIED_CLEANING_IN_PROGRESS
+  CHECKOUT_PENDING
+  DIRTY_VACANT
+  CLEANING_IN_PROGRESS
+  CLEAN_AWAITING_INSPECTION
+  INSPECTED_READY
+  OUT_OF_SERVICE
+  OUT_OF_ORDER
+  DO_NOT_DISTURB
+  MAINTENANCE_REQUIRED
+  CLEAN_VACANT
+}
+
+enum HousekeepingStatus {
+  CLEAN
+  DIRTY
+  IN_PROGRESS
+  INSPECTED
+}
+
+model Area {
+  id                       String       @id @default(cuid())
+  propertyId               String
+  buildingId               String?
+  floorId                  String?
+  name                     String
+  code                     String
+  category                 AreaCategory @default(OTHER)
+  description              String?
+  cleaningFrequencyMinutes Int?
+  /// How many times a week the area should be cleaned; null means "as needed"
+  timesPerWeek             Int?
+  estimatedMinutes         Int          @default(15)
+  priority                 Int          @default(0)
+  department               String?
+  status                   String       @default("active")
+  checklist                Json         @default("[]")
+  createdAt                DateTime     @default(now())
+  updatedAt                DateTime     @updatedAt
+
+  property Property  @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  building Building? @relation(fields: [buildingId], references: [id])
+  floor    Floor?    @relation(fields: [floorId], references: [id])
+  tasks    Task[]
+  maintenanceReports MaintenanceReport[]
+
+  @@unique([propertyId, code])
+  @@index([propertyId])
+  @@map("areas")
+}
+
+enum AreaCategory {
+  LOBBY
+  RECEPTION
+  HALLWAY
+  STAIRCASE
+  ELEVATOR
+  PUBLIC_RESTROOM
+  RESTAURANT
+  BREAKFAST_ROOM
+  CONFERENCE_ROOM
+  MEETING_ROOM
+  FITNESS_CENTER
+  POOL_AREA
+  EMPLOYEE_AREA
+  LAUNDRY
+  STORAGE
+  PARKING
+  OUTDOOR
+  OTHER
+}
+
+model User {
+  id             String   @id @default(cuid())
+  organizationId String
+  propertyId     String?  // null = org-wide access
+  employeeId     String?  @unique
+  email          String   @unique
+  passwordHash   String
+  firstName      String
+  lastName       String
+  role           UserRole @default(HOUSEKEEPER)
+  status         String   @default("active")
+  mfaEnabled     Boolean  @default(false)
+  mfaSecret      String?
+  mustChangePassword Boolean @default(false)
+  preferredLocale String  @default("en")
+  lastLoginAt    DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  sessions     Session[]
+  auditLogs    AuditLog[]
+  notificationsSeen NotificationSeen[]
+
+  @@index([organizationId])
+  @@index([email])
+  @@map("users")
+}
+
+enum UserRole {
+  PLATFORM_ADMIN
+  ORG_OWNER
+  GENERAL_MANAGER
+  HOUSEKEEPING_MANAGER
+  FRONT_DESK_MANAGER
+  HOUSEKEEPING_SUPERVISOR
+  HOUSEKEEPER
+  MAINTENANCE_MANAGER
+  MAINTENANCE_EMPLOYEE
+  AUDITOR
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  userId       String
+  refreshToken String   @unique
+  expiresAt    DateTime
+  ipAddress    String?
+  userAgent    String?
+  createdAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([refreshToken])
+  @@map("sessions")
+}
+
+model Employee {
+  id             String         @id @default(cuid())
+  organizationId String
+  propertyId     String
+  userId         String?        @unique
+  employeeNumber String?
+  firstName      String
+  lastName       String
+  email          String?
+  phone          String?
+  department     Department     @default(HOUSEKEEPING)
+  jobRole        String         @default("Housekeeper")
+  status         EmployeeStatus @default(ACTIVE)
+  employmentType EmploymentType @default(FULL_TIME)
+  languages      String[]       @default(["en"])
+  skills         String[]       @default([])
+  maxDailyRooms  Int            @default(15)
+  maxDailyHours  Float          @default(8.0)
+  avatarUrl      String?
+  notes          String?
+  hireDate       DateTime?      @db.Date
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  property           Property     @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  schedules          Schedule[]
+  leaveRequests      LeaveRequest[]
+  assignedTasks      Task[]       @relation("AssignedEmployee")
+  supervisedTasks    Task[]       @relation("TaskSupervisor")
+  reportedMaintenance MaintenanceReport[] @relation("ReportingEmployee")
+  assignedMaintenance MaintenanceReport[] @relation("AssignedTechnician")
+  conductedInspections Inspection[]
+  messages Message[]
+
+  @@index([propertyId])
+  @@index([organizationId])
+  @@map("employees")
+}
+
+enum Department {
+  HOUSEKEEPING
+  MAINTENANCE
+  FRONT_DESK
+  FOOD_BEVERAGE
+  MANAGEMENT
+  SECURITY
+  OTHER
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  INACTIVE
+  ON_LEAVE
+  TERMINATED
+}
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  TEMPORARY
+  CONTRACT
+}
+
+model Schedule {
+  id          String         @id @default(cuid())
+  propertyId  String
+  employeeId  String
+  date        DateTime       @db.Date
+  shiftStart  DateTime
+  shiftEnd    DateTime
+  breakStart  DateTime?
+  breakEnd    DateTime?
+  status      ScheduleStatus @default(SCHEDULED)
+  notes       String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, date])
+  @@index([propertyId, date])
+  @@map("schedules")
+}
+
+enum ScheduleStatus {
+  SCHEDULED
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  ABSENT
+  PARTIAL
+  CANCELLED
+}
+
+model Reservation {
+  id                  String            @id @default(cuid())
+  propertyId          String
+  roomId              String
+  pmsReservationId    String?
+  confirmationNumber  String?
+  guestName           String
+  guestEmail          String?
+  guestPhone          String?
+  guestProfileId      String?           // PMS guest profile ID
+  guestCount          Int               @default(1)
+  checkIn             DateTime          @db.Date
+  checkOut            DateTime          @db.Date
+  status              ReservationStatus @default(CONFIRMED)
+  isVip               Boolean           @default(false)
+  notes               String?
+  specialRequests     String?
+  linkedReservationId String?           // explicitly linked back-to-back
+  backToBackConfidence Float?            // 0-1 confidence this is same guest
+  backToBackVerified  Boolean           @default(false)
+  pmsData             Json?
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  property            Property     @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  room                Room         @relation(fields: [roomId], references: [id])
+  tasks               Task[]
+
+  @@index([propertyId, checkIn])
+  @@index([propertyId, checkOut])
+  @@index([roomId])
+  @@index([pmsReservationId])
+  @@map("reservations")
+}
+
+enum ReservationStatus {
+  TENTATIVE
+  CONFIRMED
+  CHECKED_IN
+  CHECKED_OUT
+  CANCELLED
+  NO_SHOW
+}
+
+model Task {
+  id                 String       @id @default(cuid())
+  propertyId         String
+  type               TaskType     @default(CLEANING_STAYOVER)
+  status             TaskStatus   @default(PENDING)
+  priority           TaskPriority @default(NORMAL)
+  roomId             String?
+  areaId             String?
+  reservationId      String?
+  assignedEmployeeId String?
+  supervisorId       String?
+
+  title              String
+  description        String?
+  notes              String?
+  /// What a stayover room received: FULL_SERVICE, TOWELS_ONLY, SHEETS_ONLY or OTHER (details in notes)
+  serviceProvided    String?
+  checklist          Json         @default("[]")
+
+  estimatedMinutes   Int?
+  actualMinutes      Int?
+  scheduledFor       DateTime?
+  dueBy              DateTime?
+  startedAt          DateTime?
+  completedAt        DateTime?
+
+  isLocked           Boolean      @default(false)
+  lockedBy           String?
+
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  property         Property   @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  room             Room?      @relation(fields: [roomId], references: [id])
+  area             Area?      @relation(fields: [areaId], references: [id])
+  reservation      Reservation? @relation(fields: [reservationId], references: [id])
+  assignedEmployee Employee?  @relation("AssignedEmployee", fields: [assignedEmployeeId], references: [id])
+  supervisor       Employee?  @relation("TaskSupervisor", fields: [supervisorId], references: [id])
+  history          TaskHistory[]
+
+  @@index([propertyId, status])
+  @@index([propertyId, scheduledFor])
+  @@index([assignedEmployeeId])
+  @@map("tasks")
+}
+
+enum TaskType {
+  CLEANING_CHECKOUT
+  CLEANING_STAYOVER
+  CLEANING_DEEP
+  CLEANING_LIGHT
+  CLEANING_SPECIAL
+  CLEANING_PUBLIC_AREA
+  INSPECTION
+  MAINTENANCE
+  SUPPLY_DELIVERY
+  OTHER
+}
+
+enum TaskStatus {
+  PENDING
+  ASSIGNED
+  IN_PROGRESS
+  PAUSED
+  COMPLETED
+  CANCELLED
+  FAILED_INSPECTION
+}
+
+enum TaskPriority {
+  URGENT
+  HIGH
+  NORMAL
+  LOW
+}
+
+model TaskHistory {
+  id         String   @id @default(cuid())
+  taskId     String
+  event      String
+  fromStatus String?
+  toStatus   String?
+  notes      String?
+  userId     String?
+  employeeId String?
+  createdAt  DateTime @default(now())
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
+  @@map("task_history")
+}
+
+model Inspection {
+  id          String           @id @default(cuid())
+  propertyId  String
+  roomId      String?
+  taskId      String?
+  inspectorId String
+  result      InspectionResult @default(PENDING)
+  score       Int?             // 0-100
+  notes       String?
+  defects     Json             @default("[]")
+  photoUrls   String[]         @default([])
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  property  Property  @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  room      Room?     @relation(fields: [roomId], references: [id])
+  inspector Employee  @relation(fields: [inspectorId], references: [id])
+
+  @@index([propertyId])
+  @@map("inspections")
+}
+
+enum InspectionResult {
+  PENDING
+  PASSED
+  FAILED
+  CONDITIONAL
+}
+
+model MaintenanceReport {
+  id                   String            @id @default(cuid())
+  propertyId           String
+  roomId               String?
+  areaId               String?
+  reportingEmployeeId  String?
+  createdByUserId      String?
+  assignedTechnicianId String?
+  title                String
+  description          String
+  priority             TaskPriority      @default(NORMAL)
+  status               MaintenanceStatus @default(OPEN)
+  affectsRoomStatus    Boolean           @default(false)
+  /// Damage a guest caused, kept apart from ordinary repairs so it can be followed up
+  isGuestDamage        Boolean           @default(false)
+  photoUrls            String[]          @default([])
+  resolutionNotes      String?
+  startedAt            DateTime?
+  resolvedAt           DateTime?
+  approvedAt           DateTime?
+  approvedByUserId     String?
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+
+  property           Property  @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  room               Room?     @relation(fields: [roomId], references: [id])
+  area               Area?     @relation(fields: [areaId], references: [id])
+  reportingEmployee  Employee? @relation("ReportingEmployee", fields: [reportingEmployeeId], references: [id])
+  assignedTechnician Employee? @relation("AssignedTechnician", fields: [assignedTechnicianId], references: [id])
+  photos             MaintenancePhoto[]
+
+  @@index([propertyId])
+  @@index([assignedTechnicianId])
+  @@index([reportingEmployeeId])
+  @@map("maintenance_reports")
+}
+
+/// Photos attached to a maintenance report, stored in the database and only served through
+/// an authenticated endpoint. stage = REPORT (from the person who found the issue) or RESOLUTION.
+model MaintenancePhoto {
+  id               String   @id @default(cuid())
+  reportId         String
+  propertyId       String
+  uploadedByUserId String?
+  stage            String   @default("REPORT")
+  mimeType         String
+  sizeBytes        Int
+  data             Bytes
+  createdAt        DateTime @default(now())
+
+  report MaintenanceReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@index([reportId])
+  @@map("maintenance_photos")
+}
+
+enum MaintenanceStatus {
+  OPEN
+  ASSIGNED
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+  ESCALATED
+}
+
+model AuditLog {
+  id             String   @id @default(cuid())
+  organizationId String?
+  propertyId     String?
+  userId         String?
+  action         String
+  resource       String
+  resourceId     String?
+  details        Json?
+  ipAddress      String?
+  createdAt      DateTime @default(now())
+
+  user     User?     @relation(fields: [userId], references: [id])
+  property Property? @relation(fields: [propertyId], references: [id])
+
+  @@index([organizationId, createdAt])
+  @@index([propertyId, createdAt])
+  @@index([userId])
+  @@map("audit_logs")
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  DENIED
+  CANCELLED
+}
+
+/// Time-off a housekeeper or technician asks for. Never deleted: every request keeps who decided it, when, and why.
+model LeaveRequest {
+  id                  String      @id @default(cuid())
+  propertyId          String
+  employeeId          String
+  requestedByUserId   String?
+  startDate           DateTime    @db.Date
+  endDate             DateTime    @db.Date
+  allDay              Boolean     @default(true)
+  /// "HH:MM" in the hotel's local time; only for part-day requests (which are a single day)
+  startTime           String?
+  endTime             String?
+  reason              String
+  status              LeaveStatus @default(PENDING)
+  decidedByUserId     String?
+  decidedAt           DateTime?
+  decisionNote        String?
+  /// Shifts that were taken off the schedule when an all-day request was approved, so a revoke can put them back
+  affectedScheduleIds Json        @default("[]")
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId, status])
+  @@index([propertyId, startDate])
+  @@index([employeeId, startDate])
+  @@map("leave_requests")
+}
+
+/// Which waiting items (time-off requests, maintenance reports) a manager has already opened, so new ones can be told apart from old ones.
+model NotificationSeen {
+  userId  String
+  itemKey String   // e.g. "leave:<id>", "maint-open:<id>", "maint-approval:<id>"
+  seenAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, itemKey])
+  @@map("notification_seen")
+}
+
+/// One row per action sent from a phone, so that sending it again after a lost connection cannot apply it twice.
+model ClientAction {
+  userId    String
+  id        String
+  done      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@id([userId, id])
+  @@map("client_actions")
+}
+
+/// A note between management and one housekeeper or technician. employeeId names whose conversation it is.
+model Message {
+  id         String    @id @default(cuid())
+  propertyId String
+  employeeId String
+  fromStaff  Boolean
+  senderId   String?
+  senderName String
+  body       String
+  important  Boolean   @default(false)
+  readAt     DateTime? // when the other side opened it
+  createdAt  DateTime  @default(now())
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  images   MessageImage[]
+
+  @@index([propertyId, employeeId, createdAt])
+  @@index([propertyId, fromStaff, readAt])
+  @@map("messages")
+}
+
+/// A picture sent with a message. Stored like maintenance photos and only ever served to the two people in the conversation.
+model MessageImage {
+  id         String   @id @default(cuid())
+  messageId  String
+  propertyId String
+  mimeType   String
+  sizeBytes  Int
+  data       Bytes
+  createdAt  DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+  @@map("message_images")
+}
+
+/// One non-cancelled stay from the Standard Guest List report. Used to recognise returning guests and to suggest rooms.
+/// The Rewards number is only kept as a one-way hash, and screens show names shortened.
+model GuestStayHistory {
+  id                 String   @id @default(cuid())
+  propertyId         String
+  confirmationNumber String
+  guestName          String
+  /// normalised name words, sorted, so "Harper, Sage" and "Sage Harper" match
+  nameKey            String
+  memberHash         String?
+  roomNumber         String?
+  roomTypeCode       String?
+  arrive             DateTime @db.Date
+  depart             DateTime @db.Date
+  nights             Int
+  adults             Int      @default(1)
+  children           Int      @default(0)
+  source             String   @default("GUEST_LIST")
+  importedAt         DateTime @default(now())
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@unique([propertyId, confirmationNumber])
+  @@index([propertyId, roomNumber, arrive])
+  @@index([propertyId, memberHash])
+  @@index([propertyId, nameKey])
+  @@map("guest_stay_history")
+}
+
+/// A manager's answer about two reservations in the same room, one leaving the day the other arrives.
+model GuestLinkDecision {
+  id               String   @id @default(cuid())
+  propertyId       String
+  departingConfirm String
+  arrivingConfirm  String
+  /// SAME or DIFFERENT
+  decision         String
+  decidedBy        String?
+  decidedAt        DateTime @default(now())
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@unique([propertyId, departingConfirm, arrivingConfirm])
+  @@map("guest_link_decisions")
+}
