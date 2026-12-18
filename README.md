@@ -30,8 +30,8 @@ You need:
 ### 1. Get the code
 
 ```bash
-git clone https://github.com/YOUR-USERNAME/hotelos.git
-cd hotelos
+git clone https://github.com/ChrisHarryPatrick/HotelOs.git
+cd HotelOs
 pnpm install
 ```
 
