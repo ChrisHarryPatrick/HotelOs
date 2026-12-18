@@ -1,6 +1,28 @@
 # HotelOS
 
-Housekeeping and maintenance software for a hotel. Managers plan the day from the front desk computer; housekeepers and technicians work from their phones. Everyone uses the same web address and the sign-in decides what they see.
+AI-assisted housekeeping and maintenance software for a hotel. It forecasts the cleaning workload, spots guests who may be staying on or returning, and suggests rooms from past stays. Managers plan the day from the front desk computer; housekeepers and technicians work from their phones. Everyone uses the same web address and the sign-in decides what they see.
+
+## AI and machine learning
+
+The models are small, explainable and run on your own computer. No guest data is sent to an outside AI service.
+
+**Workload forecasting** ([demand-model.ts](apps/api/src/staffing/demand-model.ts), [staffing-outlook.ts](apps/api/src/staffing/staffing-outlook.ts))
+- Learns from up to eight weeks of completed room cleans
+- Tests three methods against past days (weekday average, last seven days, a blend of both) and uses the one with the smallest error
+- Adjusts for busier or quieter recent weeks, then turns minutes into housekeepers needed per day
+- Shows the confidence, the measured error and the reasons behind each number
+- Follows the guest list alone until there are at least 10 days of history, so a fresh demo shows low confidence
+
+**Repeat guest matching** ([guest-match.ts](apps/api/src/reservations/guest-match.ts))
+- Scores two bookings on name, word order and a one-way fingerprint of the Rewards number
+- Ranks them as strong, likely or possible matches and explains why
+- A manager makes every decision. The system never merges guests by itself, and remembers the answer
+
+**Room suggestions** ([inhouse-reconcile.ts](apps/api/src/reservations/inhouse-reconcile.ts))
+- Offers a returning guest the room they had before, when it is the same room type and free
+- Keeps a guest who is staying on in their current room
+
+The forecast picks its method by backtesting, while matching and room suggestions are rule-based. There is no neural network or language model.
 
 ## What it does
 
@@ -147,7 +169,7 @@ packages/database   Prisma schema, migrations and demo data
 scripts             sample guest list generator
 ```
 
-Built with TypeScript, NestJS 10, Next.js 14, Prisma 5, PostgreSQL, TanStack Query, Zustand and Tailwind CSS.
+Built with TypeScript, NestJS 10, Next.js 14, Prisma 5, PostgreSQL, TanStack Query, Zustand and Tailwind CSS. The forecasting and matching code is plain TypeScript with no ML libraries.
 
 ## Guest list format
 
